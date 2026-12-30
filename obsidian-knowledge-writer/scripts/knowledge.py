@@ -14,6 +14,11 @@ BEGIN = '<!-- BEGIN GENERATED -->'
 END = '<!-- END GENERATED -->'
 ID_RE = re.compile(r'^[a-z0-9][a-z0-9_-]{1,63}$')
 DOC_RE = re.compile(r'^[^\\\x00]+\.md$')
+PROFILES = {
+    'backend': 'Backend-Knowledge/Projects',
+    'frontend': 'Frontend-Knowledge/Projects',
+    'fullstack': 'Fullstack-Knowledge/Projects',
+}
 
 class Error(Exception): pass
 
@@ -168,7 +173,38 @@ def sync_source(vault,project):
     return item,repo
 
 def state_path(vault,project): return cfg(vault)/'sync-state'/(project+'.json')
-def note_root(vault,project):return safe_under(vault/'Backend-Knowledge'/'Projects',project)
+def normalize_knowledge_path(raw):
+    if not isinstance(raw, str) or not raw or '\\' in raw or '\x00' in raw:
+        die('invalid knowledge path')
+    path = Path(raw)
+    if (path.is_absolute() or path.as_posix() != raw or '..' in path.parts
+            or len(path.parts) < 2 or any(part.startswith('.') for part in path.parts)):
+        die('invalid knowledge path: ' + raw)
+    return raw
+
+def project_profile(item):
+    profile = (item or {}).get('profile', 'backend')
+    if profile not in PROFILES:
+        die('invalid project profile: ' + str(profile))
+    return profile
+
+def project_knowledge_path(project, item=None):
+    if not ID_RE.fullmatch(project):
+        die('invalid project ID')
+    if item and item.get('knowledge_path') is not None:
+        return normalize_knowledge_path(item['knowledge_path'])
+    return f'{PROFILES[project_profile(item)]}/{project}'
+
+def note_root(vault,project,item=None):
+    base = canonical(vault)
+    if item is None:
+        item = load_json(registry(base), {'projects': {}})['projects'].get(project)
+    rel = project_knowledge_path(project, item)
+    target = safe_under(base, rel)
+    if target != base / Path(rel):
+        die('unsafe project notes directory')
+    return target
+
 def stage_root(vault,project):return cfg(vault)/'staging'/project
 
 @contextmanager
@@ -254,6 +290,8 @@ def analyze(vault, args):
     item, snapshot, _ = manifest(vault, project, False, query=True, expected=getattr(args, 'snapshot', None))
     if args.action == 'inspect':
         print(dump({'project_id': project, 'repo_path': str(snapshot.repo), 'branch': item['branch'],
+                    'profile': project_profile(item),
+                    'knowledge_path': project_knowledge_path(project, item),
                     'base_commit': snapshot.base, 'target_commit': snapshot.head,
                     'source': 'git-head', 'snapshot_id': snapshot.id,
                     'excluded_count': len(snapshot.excluded), 'files': snapshot.changes(),
@@ -279,7 +317,7 @@ def _preview(vault, project, expected):
     repo, head, base = snapshot.repo, snapshot.head, snapshot.base
     allfiles=sorted(p for p in docs.rglob('*') if p.is_file())
     if not allfiles:die('At least one draft is required; for reviewed no-impact changes use acknowledge')
-    entries=[]; diffs=[]; targetroot=note_root(vault,project)
+    entries=[]; diffs=[]; profile=project_profile(item); kpath=project_knowledge_path(project,item); targetroot=note_root(vault,project,item)
     for draft_path in allfiles:
         rel=draft_path.relative_to(docs).as_posix();check_doc_name(rel)
         target=safe_under(targetroot,rel)
@@ -294,7 +332,8 @@ def _preview(vault, project, expected):
         die('No document changes after merge; sync state unchanged')
     statefile = state_path(vault, project)
     plan = {'schema_version': 3, 'project_id': project, 'repo_path': str(repo),
-            'branch': item['branch'], 'base_commit': base, 'target_commit': head,
+            'branch': item['branch'], 'profile': profile, 'knowledge_path': kpath,
+            'base_commit': base, 'target_commit': head,
             'state_sha256': digest(statefile.read_bytes()) if statefile.exists() else None,
             'entries': entries, 'created_at': now(), 'snapshot_id': snapshot.id,
             'nonce': os.urandom(16).hex()}
@@ -302,6 +341,7 @@ def _preview(vault, project, expected):
     location = write_plan(vault, project, plan)
     print('PREVIEW PLAN: '+str(location)+'\nBASE: '+str(base)+'\nTARGET: '+head)
     print('PLAN ID: ' + plan['plan_id'])
+    print(f'PROFILE: {profile}  PATH: {kpath}')
     print(f'SNAPSHOT: {snapshot.id}\nVISIBLE: {len(snapshot.visible)}  EXCLUDED: {len(snapshot.excluded)}\n')
     print(''.join(diffs))
     print('\nReview every diff and explicitly approve this exact plan before apply.')
@@ -375,7 +415,9 @@ def rollback(updated):
 
 def release_state(project, item, snapshot, plan_id, documents):
     return {'schema_version': 2, 'project_id': project, 'repo_path': str(snapshot.repo),
-            'branch': item['branch'], 'last_synced_commit': snapshot.head,
+            'branch': item['branch'], 'profile': project_profile(item),
+            'knowledge_path': project_knowledge_path(project, item),
+            'last_synced_commit': snapshot.head,
             'synced_at': now(), 'documents': documents, 'plan_id': plan_id,
             'excluded_path_hashes': snapshot.excluded, 'scope_inputs': snapshot.scope_id}
 
@@ -453,6 +495,11 @@ def _apply(vault, project, plan_id):
     planfile, planbytes, plan = read_plan(vault, project, plan_id, 'apply')
     item,repo=sync_source(vault,project)
     if plan.get('branch')!=item['branch']:die('registered branch changed since preview or missing from plan; run preview again')
+    kpath = project_knowledge_path(project, item)
+    if plan.get('knowledge_path') is not None and plan.get('knowledge_path') != kpath:
+        die('registered knowledge path changed since preview; run preview again')
+    if plan.get('profile') is not None and plan.get('profile') != project_profile(item):
+        die('registered profile changed since preview; run preview again')
     if str(repo)!=plan['repo_path'] or git(repo,'rev-parse','HEAD')!=plan['target_commit']:die('repository or HEAD changed since preview')
     statefile=state_path(vault,project); statebytes=statefile.read_bytes() if statefile.exists() else None
     if (digest(statebytes) if statebytes is not None else None)!=plan['state_sha256']:die('sync state changed since preview')
@@ -460,7 +507,7 @@ def _apply(vault, project, plan_id):
     if state.get('last_synced_commit')!=plan['base_commit']:die('baseline changed since preview')
     snapshot = snapshot_for(vault, project, repo, plan['target_commit'], state)
     snapshot.check(plan.get('snapshot_id'))
-    dstroot=note_root(vault,project); srcroot=stage_root(vault,project)/'drafts';changes=[]
+    dstroot=note_root(vault,project,item); srcroot=stage_root(vault,project)/'drafts';changes=[]
     for e in plan['entries']:
         rel=e['relative_path'];check_doc_name(rel)
         draft=safe_under(srcroot,rel);target=safe_under(dstroot,rel)
@@ -520,7 +567,7 @@ def acknowledge_inputs(vault, project, snapshot_id, reason):
         if draft.is_file():
             rel = draft.relative_to(drafts).as_posix()
             check_doc_name(rel)
-            old = optional_bytes(note_root(vault, project) / rel)
+            old = optional_bytes(note_root(vault, project, item) / rel)
             if old is None or merge(old.decode(), draft.read_bytes().decode()).encode() != old:
                 die('pending draft changes require a regular preview: ' + rel)
     fields = {'snapshot_id': snapshot.id, 'target_commit': snapshot.head,
@@ -554,7 +601,7 @@ def recovery_manifest(backup, project, current_state):
                         for e in plan['entries']}}
 
 
-def restore_inputs(vault, project, name):
+def restore_inputs(vault, project, name, item=None):
     parent = cfg(vault) / 'backups' / project
     backup = parent / name
     if (backup.parent != parent or backup.resolve() != backup or not backup.is_dir()
@@ -565,12 +612,17 @@ def restore_inputs(vault, project, name):
     previous = optional_bytes(backup / 'previous-state.json')
     if data['state'] != [checksum(previous), checksum(current)]:
         die('backup or current sync state changed, restore in reverse order')
+    if item is None:
+        item = load_json(registry(vault), {'projects': {}})['projects'].get(project)
+    kpath = project_knowledge_path(project, item)
     for raw in (previous, current):
-        if raw is not None and json.loads(raw).get('project_id') != project:
-            die('backup state belongs to another project')
-    root = note_root(vault, project)
-    if root != vault / 'Backend-Knowledge' / 'Projects' / project:
-        die('unsafe project notes directory')
+        if raw is not None:
+            parsed = json.loads(raw)
+            if parsed.get('project_id') != project:
+                die('backup state belongs to another project')
+            if parsed.get('knowledge_path') is not None and parsed.get('knowledge_path') != kpath:
+                die('project knowledge path changed, manual recovery required')
+    root = note_root(vault, project, item)
     changes = []
     for rel, hashes in data['entries'].items():
         check_doc_name(rel)
@@ -611,7 +663,7 @@ def review_maintenance(vault, args):
             name = plan.get('backup', args.backup)
             if not name:
                 die('restore requires --backup for preview')
-            fields, changes, current, newstate = restore_inputs(vault, project, name)
+            fields, changes, current, newstate = restore_inputs(vault, project, name, item)
             fields.update(head=head, registry=item)
 
         if not args.confirm:
@@ -661,6 +713,8 @@ def main():
     sub=p.add_subparsers(dest='action',required=True)
     sub.add_parser('init')
     q=sub.add_parser('register');q.add_argument('--project',required=True);q.add_argument('--repo',required=True);q.add_argument('--branch',default='main')
+    q.add_argument('--profile',choices=sorted(PROFILES),default='backend',help='knowledge domain profile')
+    q.add_argument('--knowledge-path',help='optional Vault-relative notes directory')
     for a in ('status','inspect','files','read','search','ignore-temp','unignore','preview','apply'):
         q=sub.add_parser(a);q.add_argument('--project',required=True)
         if a in ('files','read','search','preview'):
@@ -700,19 +754,34 @@ def main():
         repo=canonical(a.repo)
         if not repo.is_dir() or canonical(git(repo,'rev-parse','--show-toplevel'))!=repo:die('repo must be Git root')
         git(repo,'rev-parse','--verify','refs/heads/'+a.branch)
+        kpath = normalize_knowledge_path(a.knowledge_path) if a.knowledge_path else f'{PROFILES[a.profile]}/{a.project}'
+        if safe_under(v, kpath) != v / Path(kpath):
+            die('unsafe project notes directory')
         data=load_json(registry(v),{'schema_version':2,'projects':{}})
+        kpath_obj = Path(kpath)
+        for other_id, other_item in data['projects'].items():
+            if other_id != a.project:
+                other_obj = Path(project_knowledge_path(other_id, other_item))
+                if kpath_obj == other_obj or kpath_obj.is_relative_to(other_obj) or other_obj.is_relative_to(kpath_obj):
+                    die('knowledge path overlaps with project: ' + other_id)
         old=data['projects'].get(a.project)
-        new={'repo_path':str(repo),'branch':a.branch,'knowledge_path':'Backend-Knowledge/Projects/'+a.project}
-        if old and old!=new:die('project exists with different details; manual migration required')
+        new={'repo_path':str(repo),'branch':a.branch,'profile':a.profile,'knowledge_path':kpath}
+        if old:
+            normalized_old = {**old, 'profile': project_profile(old),
+                              'knowledge_path': project_knowledge_path(a.project, old)}
+            if normalized_old != new:
+                die('project exists with different details; manual migration required')
         data['projects'][a.project]=new;atomic(registry(v),dump(data).encode())
-        print(dump({'registered':a.project,'repo_path':str(repo)}));return
+        print(dump({'registered':a.project,'repo_path':str(repo),'profile':a.profile,'knowledge_path':kpath}));return
     if a.action=='status':
         item,repo=source(v,a.project)
         head = git(repo, 'rev-parse', 'HEAD')
         records = temporary_config(v, a.project)
         active = active_ignores(repo, head, tree(repo, head), records) if records else set()
         state = load_json(state_path(v, a.project), {})
-        print(dump({'registry':item, 'state':state, 'head':head, 'source':'git-head',
+        print(dump({'registry':item, 'profile': project_profile(item),
+                    'knowledge_path': project_knowledge_path(a.project, item),
+                    'state':state, 'head':head, 'source':'git-head',
                     'temporary_ignores': sorted(active), 'expired_ignores':sorted(records.keys()-active)}))
         return
     if a.action in ('ignore-temp', 'unignore'):

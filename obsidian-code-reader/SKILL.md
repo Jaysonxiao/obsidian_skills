@@ -1,6 +1,6 @@
 ---
 name: obsidian-code-reader
-description: Lightweight read-only consumption of an Obsidian backend knowledge base during everyday coding. Use inside an application Git repository when Codex needs project architecture, API, database, or business-flow background before implementing or reviewing code. Read only relevant Obsidian notes on demand, check Git HEAD and uncommitted changes, and never generate packages, maintain knowledge, or change the Vault.
+description: Lightweight read-only consumption of an Obsidian project knowledge base (backend, frontend or fullstack) during everyday coding. Use inside an application Git repository when Codex needs project architecture, pages, components, state, API, database, or business-flow background before implementing or reviewing code. Read only relevant Obsidian notes on demand, check Git HEAD and uncommitted changes, and never generate packages, maintain knowledge, or change the Vault.
 ---
 
 # Obsidian Code Reader — knowledge consumer

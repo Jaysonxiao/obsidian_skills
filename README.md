@@ -8,8 +8,8 @@
 
 | Skill | 在哪里使用 | 主要功能 |
 | --- | --- | --- |
-| [Writer](./obsidian-knowledge-writer/SKILL.md) | Obsidian 仓库（Vault）根目录 | 从 Git HEAD 分析架构、接口、数据表和业务流程，生成带源码引用的草稿，审批后发布并备份 |
-| [Reader](./obsidian-code-reader/SKILL.md) | 业务代码仓库根目录 | 只读检索已发布笔记，支持中英文同义词、双链和反向链接，提示知识版本、分析范围及本地改动 |
+| [Writer](./obsidian-knowledge-writer/SKILL.md) | Obsidian 仓库（Vault）根目录 | 按领域 Profile（`backend` / `frontend` / `fullstack`）从 Git HEAD 分析架构、页面/组件/状态、接口、数据表和业务流程，生成带源码引用的草稿，审批后发布并备份 |
+| [Reader](./obsidian-code-reader/SKILL.md) | 业务代码仓库根目录 | 只读检索已发布笔记（自动按 Vault 注册表定位前后端项目目录），支持中英文同义词、双链和反向链接，提示知识版本、分析范围及本地改动 |
 
 一个 Vault 可以管理多个项目。只想维护笔记时，安装 Writer 即可。需要在编码时查阅笔记的项目再安装 Reader。
 
@@ -43,11 +43,17 @@ export READER="$REPO/.agents/skills/obsidian-code-reader/scripts/read_knowledge.
 
 ```bash
 python3 "$WRITER" --vault "$VAULT" init
+# 后端仓库（默认 --profile backend，发布到 Backend-Knowledge/Projects/<id>/）
 python3 "$WRITER" --vault "$VAULT" register --project order-service --repo "$REPO" --branch "$BRANCH"
+# 前端仓库（发布到 Frontend-Knowledge/Projects/<id>/）
+python3 "$WRITER" --vault "$VAULT" register --project order-web --repo "$WEB_REPO" --branch "$BRANCH" --profile frontend
+# 全栈 / Web+BFF 仓库（如 Vue 3 + Express，发布到 Fullstack-Knowledge/Projects/<id>/）
+python3 "$WRITER" --vault "$VAULT" register --project portal-app --repo "$APP_REPO" --branch "$BRANCH" --profile fullstack
+
 python3 "$WRITER" --vault "$VAULT" inspect --project order-service
 ```
 
-首次检查应返回 `mode: initial`、目标提交 `target_commit` 和快照标识 `snapshot_id`。此时还没有发布笔记。后续添加项目时，换一个项目 ID 并注册对应的仓库即可。
+首次检查应返回 `mode: initial`、项目 `profile` / `knowledge_path`、目标提交 `target_commit` 和快照标识 `snapshot_id`。此时还没有发布笔记。后续添加项目时，换一个项目 ID 并按项目类型选择 `--profile` 注册即可（也支持可选 `--knowledge-path` 自定义 Vault 内相对目录）。前端或全栈仓库建议先参考 [前端 Profile](./obsidian-knowledge-writer/references/profiles/frontend.md) 配置 `.knowledgeignore` 排除锁文件与大体积静态资源。
 
 ### 3. 配置 Reader
 
@@ -84,10 +90,10 @@ python3 "$WRITER" --vault "$VAULT" apply --project order-service --plan-id "$PLA
 
 | 在 Vault 中查看 | 相对路径 |
 | --- | --- |
-| 发布前的草稿 | `.knowledge-config/staging/order-service/drafts/` |
-| 发布后的正式笔记 | `Backend-Knowledge/Projects/order-service/` |
-| 上次同步的提交和分析范围 | `.knowledge-config/sync-state/order-service.json` |
-| 发布前的备份及本轮归档草稿 | `.knowledge-config/backups/order-service/` |
+| 发布前的草稿 | `.knowledge-config/staging/<project-id>/drafts/` |
+| 发布后的正式笔记 | 按 Profile 对应 `Backend-Knowledge/Projects/<id>/`、`Frontend-Knowledge/Projects/<id>/` 或 `Fullstack-Knowledge/Projects/<id>/` |
+| 上次同步的提交和分析范围 | `.knowledge-config/sync-state/<project-id>.json` |
+| 发布前的备份及本轮归档草稿 | `.knowledge-config/backups/<project-id>/` |
 
 已发布笔记中，Writer 只更新 `<!-- BEGIN GENERATED -->` 和 `<!-- END GENERATED -->` 之间的内容。个人备注和需要保留的 YAML 属性请放在标记外。可参考[笔记模板](./obsidian-knowledge-writer/references/note-template.md)。
 

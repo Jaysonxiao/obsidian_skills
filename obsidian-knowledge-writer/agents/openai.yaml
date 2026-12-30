@@ -1,3 +1,3 @@
 interface:
   display_name: "Obsidian Knowledge Writer"
-  short_description: "Register repos and maintain Obsidian backend knowledge"
+  short_description: "Register repos and maintain Obsidian project knowledge (backend, frontend & fullstack)"

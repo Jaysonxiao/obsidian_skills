@@ -29,6 +29,16 @@ DEFAULT_GROUPS = [
     ["重试", "retry"],
     ["幂等", "idempotency", "idempotent"],
     ["状态机", "state machine", "statemachine"],
+    ["组件", "component", "components"],
+    ["路由", "router", "route", "routes"],
+    ["状态管理", "store", "state management"],
+    ["页面", "page", "pages"],
+    ["表单", "form", "forms"],
+    ["权限", "permission", "permissions"],
+    ["拦截器", "interceptor", "interceptors"],
+    ["中间件", "middleware"],
+    ["代理", "proxy"],
+    ["环境变量", "environment variable", "env"],
 ]
 WIKI = re.compile(r"\[\[([^\[\]\n]+)\]\]")
 FRONTMATTER = re.compile(r"\A\ufeff?---[ \t]*\n(.*?)\n---[ \t]*(?:\n|$)", re.S)
@@ -124,7 +134,10 @@ def snippets(text, matched):
 def property_terms(header):
     """Read simple Obsidian scalars/lists, excluding project-wide boilerplate."""
     project = re.search(r"^project_id:[ \t]*(.+)$", header, re.M)
-    ignored = {"backend-knowledge", project[1].strip(" '\"") if project else ""}
+    ignored = {
+        "backend-knowledge", "frontend-knowledge", "fullstack-knowledge",
+        project[1].strip(" '\"") if project else "",
+    }
     for key, value in PROPERTY.findall(header):
         if key.lower().startswith("tag"):
             for tag in re.findall(r"[\w/-]+", re.sub(r"(?m)^[ \t]*- ", "", value)):
@@ -152,10 +165,33 @@ def link_targets(text):
                     yield normalize(target).removesuffix(".md")
 
 
-def relationships(paths, links, project):
+def project_prefix(root, vault=None):
+    """Return the normalized Vault-relative prefix for this project's notes."""
+    if vault is not None:
+        base = Path(vault).resolve()
+        if root.is_relative_to(base):
+            return normalize(root.relative_to(base).as_posix()) + "/"
+    for ancestor in root.parents:
+        if (ancestor / ".obsidian").is_dir():
+            return normalize(root.relative_to(ancestor).as_posix()) + "/"
+    return "backend-knowledge/projects/" + normalize(root.name) + "/"
+
+
+def managed_root_prefixes(prefix):
+    roots = {
+        "backend-knowledge/projects/",
+        "frontend-knowledge/projects/",
+        "fullstack-knowledge/projects/",
+    }
+    stripped = prefix.rstrip("/")
+    if "/" in stripped:
+        roots.add(stripped.rsplit("/", 1)[0] + "/")
+    return roots
+
+
+def relationships(paths, links, prefix):
     """Resolve only known project paths. Never open a file named by a link."""
     names = defaultdict(list)
-    prefix = "backend-knowledge/projects/" + normalize(project) + "/"
     for path in paths:
         name = normalize(path).removesuffix(".md")
         names[local_cache.key(prefix + name)].append(path)
@@ -218,13 +254,14 @@ def inventory(folder):
                     yield Path(entry.path), info
 
 
-def search(root, query, custom, limit, direct_only, cache=None):
+def search(root, query, custom, limit, direct_only, cache=None, vault=None):
     root = root.resolve()
     patterns = compile_query(query, custom)
     terms = [pairs(t) for group in patterns for t, _, _ in group]
     previous = local_cache.load(cache)
     index, notes, links = {}, {}, {}
-    prefix = "backend-knowledge/projects/" + normalize(root.name) + "/"
+    prefix = project_prefix(root, vault)
+    managed_roots = managed_root_prefixes(prefix)
     for file, info in inventory(root):
         stamp = [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
         path = file.relative_to(root).as_posix()
@@ -239,7 +276,7 @@ def search(root, query, custom, limit, direct_only, cache=None):
             note.update(score=score, matched_terms=matched, snippets=snippets(body, matched))
             if not record or record.get("stamp") != stamp:
                 targets = {local_cache.key(t) for t in link_targets(text)
-                           if not t.startswith("backend-knowledge/projects/") or t.startswith(prefix)}
+                           if t.startswith(prefix) or not any(t.startswith(r) for r in managed_roots)}
                 record = {"stamp": stamp, "links": sorted(targets),
                           "pairs": signature(headings + "\n" + visible) if cache else ""}
         index[key] = record
@@ -253,7 +290,7 @@ def search(root, query, custom, limit, direct_only, cache=None):
         return sorted(hits, key=lambda h: (-h["score"], h["path"]))
 
     if not direct_only:
-        graph = relationships(notes, links, root.name)
+        graph = relationships(notes, links, prefix)
         seeds = ordered(n for n in notes.values() if n["score"] >= FULL_MATCH)[:3]
         for seed in seeds:
             for path, direction in graph[seed["path"]].items():

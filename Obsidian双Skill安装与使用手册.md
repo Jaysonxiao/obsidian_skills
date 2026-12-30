@@ -85,7 +85,12 @@ codex
 
 ```bash
 python3 "$WRITER" --vault "$VAULT" init
+# 后端仓库（默认 --profile backend）
 python3 "$WRITER" --vault "$VAULT" register --project order-service --repo "$REPO" --branch main
+# 前端仓库（Vue / React / Vite 等，默认输出到 Frontend-Knowledge/Projects/<id>/）
+python3 "$WRITER" --vault "$VAULT" register --project order-web --repo "$WEB_REPO" --branch main --profile frontend
+# 全栈 / Web+BFF 仓库（如 Vue 3 + Vite + Express，默认输出到 Fullstack-Knowledge/Projects/<id>/）
+python3 "$WRITER" --vault "$VAULT" register --project portal-app --repo "$APP_REPO" --branch main --profile fullstack
 python3 "$WRITER" --vault "$VAULT" status --project order-service
 ```
 
@@ -94,16 +99,20 @@ Writer 将创建：
 ```text
 MyVault/
   .knowledge-config/
-    projects.json                 # 集中注册本地仓库路径
+    projects.json                 # 集中注册本地仓库路径、profile 与 knowledge_path
     sync-state/                   # 各项目成功发布后才会生成状态
     temporary-ignores/            # 首次临时忽略时创建
     staging/                      # Writer 的临时草稿及预览
     backups/                      # 发布前备份
   Backend-Knowledge/
-    Projects/                     # 下一层为唯一 project_id
+    Projects/                     # backend 项目默认目录（下一层为唯一 project_id）
+  Frontend-Knowledge/
+    Projects/                     # frontend 项目首次发布时自动创建
+  Fullstack-Knowledge/
+    Projects/                     # fullstack 项目首次发布时自动创建
 ```
 
-例如 `Projects/order-service/` 才是一个项目的知识文件夹。**第一次 init 不会创建虚假的 `last_synced_commit`。** `projects.json` 中保存机器本地绝对路径，建议不要公开同步。
+例如 `Backend-Knowledge/Projects/order-service/` 或 `Frontend-Knowledge/Projects/order-web/` 才是一个项目的知识文件夹（也可在 `register` 时用 `--knowledge-path` 指定 Vault 内其他非隐藏且不重叠的相对目录）。**第一次 init 不会创建虚假的 `last_synced_commit`。** `projects.json` 中保存机器本地绝对路径，建议不要公开同步。旧版 `projects.json` 中未填写 `profile` 的项目自动视为 `backend`，无需迁移。
 
 ### 3.1 本地联调和测试代码如何处理
 
@@ -121,12 +130,22 @@ Writer 默认读取已注册分支的本地 HEAD 快照。提交前的业务代�
 在业务仓库根目录创建 UTF-8 文件 `.knowledgeignore`。以下示例采用 Git 忽略语法，按大小写匹配。
 
 ```gitignore
-# 只忽略根目录下的个人测试目录
+# 后端示例：只忽略根目录下的个人测试目录
 /local-tests/
 **/*LocalTest.java
 **/*DebugTest.java
 generated/*
 !generated/README.md
+
+# 前端 / 全栈仓库建议额外忽略锁文件、构建产物与静态大文件：
+# pnpm-lock.yaml
+# package-lock.json
+# yarn.lock
+# /dist/
+# /coverage/
+# *.min.js
+# *.map
+# *.svg
 ```
 
 Reader 和 Writer 都优先使用本机的 `.knowledgeignore`，允许该文件未提交。本机缺少此文件时，回退到 HEAD 中已提交的规则。Reader 在检查本地改动时跳过匹配的文件，Writer 在分析源码时跳过这些文件。规则文件本身不触发提醒。忽略规则不能阻止 Git 提交文件，也不会删除已发布的笔记。若只在本机使用，可将未跟踪的 `/.knowledgeignore` 加入 `.git/info/exclude`。
@@ -204,7 +223,7 @@ PLAN_ID='替换为本次已批准预览的完整 PLAN ID'
 python3 "$WRITER" --vault "$VAULT" apply --project order-service --plan-id "$PLAN_ID" --confirm
 ```
 
-这会发布到 `Backend-Knowledge/Projects/order-service/`，备份旧内容，并在 `.knowledge-config/sync-state/order-service.json` 中记录 `last_synced_commit` 和 `plan_id`。只有人工明确批准本次具体差异后，Skill 才能传入 `--confirm`。
+这会发布到该项目注册的 `knowledge_path`（按 Profile 默认为 `Backend-Knowledge/Projects/<id>/`、`Frontend-Knowledge/Projects/<id>/` 或 `Fullstack-Knowledge/Projects/<id>/`），备份旧内容，并在 `.knowledge-config/sync-state/<id>.json` 中记录 `last_synced_commit`、`profile`、`knowledge_path` 和 `plan_id`。只有人工明确批准本次具体差异后，Skill 才能传入 `--confirm`。
 
 `snapshot_id` 标识分析所用的代码快照，`PLAN ID` 标识本次发布计划。即使代码和草稿相同，每次成功执行 `preview` 也会生成新 ID，之前的批准随即失效。不要在发布时从磁盘读取最新 ID 来替换已批准的 ID。升级前生成的旧计划需要重新预览和批准，已有笔记与同步记录无需迁移。
 
@@ -219,7 +238,7 @@ Reader 安装到 `order-service/.agents/skills/obsidian-code-reader/` 之后，�
 }
 ```
 
-项目 ID 应与 Writer 的 `projects.json` 一致。`vault_path` 必须填写真实绝对路径，**不要把这里的示例 `$HOME` 当作会自动展开的变量**。若路径属于个人机器配置，应避免直接纳入团队 Git 仓库。
+项目 ID 应与 Writer 的 `projects.json` 一致。Reader 会自动读取 Vault 中 `.knowledge-config/projects.json` 的 `knowledge_path`（前端、全栈与自定义目录均无需在 `.obsidian-knowledge.json` 重复填写路径；如需覆盖也可添加可选 `"knowledge_path"`）。`vault_path` 必须填写真实绝对路径，**不要把这里的示例 `$HOME` 当作会自动展开的变量**。若路径属于个人机器配置，应避免直接纳入团队 Git 仓库。
 
 在代码仓库启动 Codex：
 
@@ -420,6 +439,7 @@ python3 -B tools/benchmark.py --vault "$VAULT" --project order-service --query '
 | 增量同步 | `-p test_incremental.py` | 多次提交的差异、基线推进、工作区未提交改动和分支历史改写 |
 | HEAD 快照和忽略规则 | `-p test_snapshot.py` | 快照读取与搜索、增量过滤、临时忽略到期和重新纳入分析 |
 | 分支与草稿 | `-p test_knowledge.py` | 注册分支校验、无变化拦截和草稿归档 |
+| 多 Profile 与自定义路径 | `-p test_profiles.py` | `backend`/`frontend`/`fullstack` 全生命周期、路径防重叠/防逃逸和旧注册表兼容 |
 
 - [ ] Writer 成功注册一个本地 Git 仓库，并生成首次知识笔记
 - [ ] 成功发布后有完整 `last_synced_commit`，初次 `init` 时没有伪造版本

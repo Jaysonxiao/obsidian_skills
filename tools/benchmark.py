@@ -54,8 +54,7 @@ def benchmark(vault, project, query, tmp):
         return result
 
     root = knowledge.note_root(vault, project)
-    if not knowledge.ID_RE.fullmatch(project) or not root.is_dir() or root.resolve() != (
-            vault / "Backend-Knowledge" / "Projects" / project):
+    if not knowledge.ID_RE.fullmatch(project) or not root.is_dir() or root.resolve() != root:
         raise ValueError("invalid project notes directory")
     cold = timed("snapshot_cold", lambda: knowledge.manifest(vault, project, False, query=True)[1])
     with mock.patch.object(source_snapshot, "tree", wraps=source_snapshot.tree) as listing:
@@ -67,10 +66,10 @@ def benchmark(vault, project, query, tmp):
     report["visible_sources"] = len(cold.visible)
     index = tmp / "notes.json"
     with mock.patch.object(note_search, "parse", wraps=note_search.parse) as parse:
-        results = timed("search_cold", lambda: note_search.search(root, query, [], 8, False, index))
+        results = timed("search_cold", lambda: note_search.search(root, query, [], 8, False, index, vault=vault))
         report["cold_note_reads"] = parse.call_count
         parse.reset_mock()
-        repeat = timed("search_warm", lambda: note_search.search(root, query, [], 8, False, index))
+        repeat = timed("search_warm", lambda: note_search.search(root, query, [], 8, False, index, vault=vault))
         report["warm_note_reads"] = parse.call_count
     if repeat != results:
         raise RuntimeError("search results changed during benchmark")

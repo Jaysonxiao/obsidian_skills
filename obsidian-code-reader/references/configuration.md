@@ -11,13 +11,13 @@ Place a `.obsidian-knowledge.json` file at the business repository root:
 
 This file is machine-local configuration: absolute paths will differ between colleagues and OSes. If committed to Git, avoid user-specific paths; prefer excluding it via `.git/info/exclude` or project `.gitignore`, or generate per-developer configuration. Never store credentials in it.
 
-The project identity must match Writer's `.knowledge-config/projects.json`. Reader reads notes from `<vault>/Backend-Knowledge/Projects/<project_id>/` and the sync version from `<vault>/.knowledge-config/sync-state/<project_id>.json`. Reader keeps the repository and Vault read-only. Install the complete `scripts/` directory, including `note_search.py`, `knowledge_ignore.py` and `local_cache.py`.
+The project identity must match Writer's `.knowledge-config/projects.json`. Reader resolves the project notes directory in order: optional `"knowledge_path"` in `.obsidian-knowledge.json`, then `projects.<project_id>.knowledge_path` (or `profile`) from `<vault>/.knowledge-config/projects.json` (e.g. `Backend-Knowledge/Projects/<project_id>`, `Frontend-Knowledge/Projects/<project_id>`, or `Fullstack-Knowledge/Projects/<project_id>`), falling back to `<vault>/Backend-Knowledge/Projects/<project_id>/` when no registry entry exists. Reader reads the sync version from `<vault>/.knowledge-config/sync-state/<project_id>.json` and keeps the repository and Vault read-only. Install the complete `scripts/` directory, including `note_search.py`, `knowledge_ignore.py` and `local_cache.py`.
 
 Search uses a private local candidate index in `$XDG_CACHE_HOME/obsidian-knowledge` or `~/.cache/obsidian-knowledge`. It stores file stamps, hashed paths and links, and character-pair bitmaps. Each search checks metadata for changes and reads matching candidates and returned neighbours from disk. A single-character query may require a full read. Set `"search_cache": false` to disable indexing. An unavailable cache falls back to a full search.
 
 ## Searching across modules
 
-`search` expands common backend terms in Chinese and English. To add project vocabulary, optionally include a `synonyms` property in the local configuration.
+`search` expands common backend, frontend and fullstack terms in Chinese and English. To add project vocabulary, optionally include a `synonyms` property in the local configuration.
 
 ```json
 {

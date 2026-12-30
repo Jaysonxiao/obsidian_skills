@@ -8,6 +8,44 @@ if __name__ == '__main__':
 from knowledge_ignore import (RULES, active_ignores, exclusions, ignore_rules, ignored_paths,
                               scope_inputs, temporary_config, tree)
 
+PROFILES = {
+    'backend': 'Backend-Knowledge/Projects',
+    'frontend': 'Frontend-Knowledge/Projects',
+    'fullstack': 'Fullstack-Knowledge/Projects',
+}
+
+def resolve_note_root(vault, project, data):
+    if (not isinstance(project, str) or not project or '/' in project or '\\' in project
+            or '\x00' in project or '..' in Path(project).parts):
+        raise ValueError('Invalid project_id')
+    raw = data.get('knowledge_path')
+    if raw is None:
+        reg = vault / '.knowledge-config' / 'projects.json'
+        if reg.exists():
+            if reg.resolve() != reg or not reg.is_file():
+                raise ValueError('Invalid Vault projects registry')
+            item = json.loads(reg.read_text(encoding='utf-8')).get('projects', {}).get(project)
+            if isinstance(item, dict):
+                raw = item.get('knowledge_path')
+                if raw is None:
+                    profile = item.get('profile', 'backend')
+                    if profile not in PROFILES:
+                        raise ValueError('Invalid project profile in registry')
+                    raw = f'{PROFILES[profile]}/{project}'
+    if raw is None:
+        raw = f'Backend-Knowledge/Projects/{project}'
+    if not isinstance(raw, str) or not raw or '\\' in raw or '\x00' in raw:
+        raise ValueError('Invalid knowledge_path')
+    rel = Path(raw)
+    if (rel.is_absolute() or rel.as_posix() != raw or '..' in rel.parts
+            or len(rel.parts) < 2 or any(part.startswith('.') for part in rel.parts)):
+        raise ValueError('Invalid knowledge_path')
+    root = (vault / rel).resolve()
+    if (not (vault / '.obsidian').is_dir() or root != vault / rel
+            or not root.is_dir() or not root.is_relative_to(vault)):
+        raise ValueError('Invalid Vault or project notes directory')
+    return root
+
 def git(repo, *args):
     # Prevent git status from refreshing the index on disk.
     try:
@@ -102,8 +140,7 @@ def main():
     f=Path(args.config).expanduser().resolve()
     data=json.loads(f.read_text(encoding='utf-8'))
     project=data['project_id'];vault=Path(data['vault_path']).expanduser().resolve()
-    root=(vault/'Backend-Knowledge'/'Projects'/project).resolve()
-    if not (vault/'.obsidian').is_dir() or not root.is_dir() or not root.is_relative_to(vault):raise ValueError('Invalid Vault or project notes directory')
+    root=resolve_note_root(vault, project, data)
     statefile=vault/'.knowledge-config'/'sync-state'/(project+'.json')
     state=json.loads(statefile.read_text(encoding='utf-8')) if statefile.exists() else {}
     status = repository_status(f, state, vault, project)
@@ -119,8 +156,8 @@ def main():
     if not args.query or not args.query.strip():raise ValueError('--query is required')
     from note_search import search
     import local_cache
-    cache = local_cache.location('notes-v1', root, f.parent, vault) if data.get('search_cache', True) else None
-    for result in search(root, args.query, data.get('synonyms', []), args.limit, args.direct_only, cache):
+    cache = local_cache.location('notes-v2', root, f.parent, vault) if data.get('search_cache', True) else None
+    for result in search(root, args.query, data.get('synonyms', []), args.limit, args.direct_only, cache, vault=vault):
         print(json.dumps(result, ensure_ascii=False))
 
 if __name__=='__main__':

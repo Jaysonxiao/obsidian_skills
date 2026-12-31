@@ -28,3 +28,7 @@ python3 .agents/skills/obsidian-code-reader/scripts/read_knowledge.py show --not
 ```
 
 When used via Codex, user prompt: `使用 $obsidian-code-reader 先了解订单取消的业务约束，再帮我修改代码。` No Writer operation is required.
+
+## 追溯会话背景
+
+用户追问某项实现的原因、取舍或历史教训时，若同一 Vault 已安装 obsidian-memory-writer，从 Vault 根目录运行 `python3 <Memory Writer 的 scripts/memory.py 绝对路径> backlinks <项目ID> "<代码笔记的 Vault 相对路径.md>"`。单独注明记忆来源和日期，核对当前代码后再判断适用性。没有安装时可查看 Obsidian 的反向链接。常规代码查询保持原范围。

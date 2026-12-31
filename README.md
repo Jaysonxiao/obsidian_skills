@@ -1,19 +1,58 @@
 # Obsidian Skills
 
-用两个 Codex Skill 把本地 Git 仓库里的业务知识整理成 Obsidian 笔记，再在开发时按需查阅。适合接手老项目、梳理跨模块流程，以及在代码变更后维护文档。
+用 Codex Skill 将本地 Git 仓库的业务知识和 Agent 会话中的长期经验整理成 Obsidian 笔记，供开发、学习和复盘时查阅。
 
 例如，排查「撤单后库存为什么没有释放」时，Reader 可以从「取消订单」找到「撤单」笔记，再沿 Obsidian 双链定位库存模块。修复代码并提交后，Writer 会从上次同步的提交开始分析变更，给出待更新笔记的完整差异。
 
 [安装](#安装) · [首次发布](#首次发布) · [日常查阅](#日常查阅) · [增量维护](#增量维护) · [完整中文手册](./Obsidian双Skill安装与使用手册.md)
 
+[Memory Writer 试用](#memory-writer-试用) · [从 Agent 会话沉淀长期记忆的设计、MVP 范围与迭代计划](./docs/memory-system.md) · [独立 AI 抽检与时效复核方案](./docs/memory-validation.md)
+
 | Skill | 在哪里使用 | 主要功能 |
 | --- | --- | --- |
+| [Memory Writer](./obsidian-memory-writer/SKILL.md)（试用） | Vault 根目录 | 按项目整理会话，AI 预分类、独立抽检、预览发布和查询 |
 | [Writer](./obsidian-knowledge-writer/SKILL.md) | Obsidian 仓库（Vault）根目录 | 按领域 Profile（`backend` / `frontend` / `fullstack`）从 Git HEAD 分析架构、页面/组件/状态、接口、数据表和业务流程，生成带源码引用的草稿，审批后发布并备份 |
 | [Reader](./obsidian-code-reader/SKILL.md) | 业务代码仓库根目录 | 只读检索已发布笔记（自动按 Vault 注册表定位前后端项目目录），支持中英文同义词、双链和反向链接，提示知识版本、分析范围及本地改动 |
 
-一个 Vault 可以管理多个项目。只想维护笔记时，安装 Writer 即可。需要在编码时查阅笔记的项目再安装 Reader。
+项目代码知识可单独使用 Writer，需要在编码时查阅的项目再安装 Reader。Memory Writer 可以独立安装。
+
+## Memory Writer 试用
+
+在本仓库根目录执行。需要 macOS 或 Linux、Python 3.9+ 和已用 Obsidian 打开过的 Vault。替换示例路径。
+
+```bash
+export VAULT="$HOME/Documents/MyVault"
+mkdir -p "$VAULT/.agents/skills"
+cp -R obsidian-memory-writer "$VAULT/.agents/skills/"
+```
+
+在该 Vault 根目录重新打开 Codex，按需发起请求。
+
+- 「使用 $obsidian-memory-writer 发现本地 Codex、Antigravity 和 Claude Code 的项目分组，先不要提炼正文。」
+- 「根据项目说明和订单项目的会话样本，先给我确认功能地图，不要生成笔记。」
+- 「整理纯聊天中的英语学习内容，先让我确认主题分类。」
+- 「使用 $obsidian-memory-writer 查询库存扣减的当前结论和历史变化，列出证据。」
+- 「给我一份已发布结论的随机抽检清单，检查过时信息。」
+
+代码项目先依据项目资料和会话抽样拟定功能地图，纯聊天沿用话题聚类。两种模式首次使用或调整分类时都需要人工确认。地图确认仅保存在本机，正式发布后可通过 `index 项目名` 查看项目级 `_index.md`。
+
+新增笔记按 `Memory/项目名/功能点/具体内容.md` 归档，例如 `Memory/Obsidian/obsidian-memory-writer/日志非空但提取为零.md`。每个功能自动维护 `_index.md`，按场景分组，突出风险并链接来源笔记。用 `index Obsidian/obsidian-memory-writer` 只读查阅已发布索引。扫描默认跳过已识别的子 Agent 会话，保留含实质发现的进度消息。分类时按当前项目注册信息查找已发布的代码笔记，供 Agent 判断重复内容。
+
+从会话场景的来源脚注可打开 Knowledge Writer 代码笔记。从代码页可通过 Obsidian 反向链接或 Memory Writer 的 `backlinks 项目ID "代码页相对路径.md"` 回查。命令只返回同项目的有效记忆，跳过有争议的场景，不改写代码页。
+
+[地图确认流程](./obsidian-memory-writer/references/project-map.md) · [功能笔记示例](./obsidian-memory-writer/references/features.md) · [工作流程](./obsidian-memory-writer/references/workflow.md) · [独立复核文件协议](./obsidian-memory-writer/references/review.md)
+
+**当前为手动试用版。** Agent 执行分类、提炼与判断，Python 脚本处理本地扫描、索引、抽样和审批。独立复核需另一个获准使用的模型，通过 JSON 交接，脚本不联网、不验证真实模型身份。未复核时可保留草稿，不能发布。正式笔记位于当前 Vault 的 `Memory/`。SQLite 和备份在用户主目录下，首次使用可能需要文件访问授权。
+
+目前支持 Codex、Claude Code 和 Antigravity 桌面端及 CLI 的部分本地 JSONL 格式。Antigravity 需要可读的项目索引和单一本地工作区。支持清洗后的批次抽检、独立来源抽样和已发布结论抽查。自动脱敏和跨格式去重有局限。撤回只覆盖本机托管结论，无法清除所有备份。尚未实现定时调度。完整设计文档包含后续目标。
+
+```bash
+python3 -m unittest discover -s obsidian-memory-writer/tests
+```
 
 ## 安装
+
+以下步骤用于原有的代码知识 Writer 和 Reader。仅使用会话记忆时，可跳过本节。
 
 准备好 Codex、Git、Python 3.9+ 和一个已用 Obsidian 打开过的 Vault（根目录含 `.obsidian/`）。脚本只用 Python 标准库。以下命令适用于 macOS / Linux，Writer 发布需要本地文件系统支持目录锁、硬链接和原子文件交换。
 

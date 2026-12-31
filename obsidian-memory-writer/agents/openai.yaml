@@ -1,0 +1,4 @@
+interface:
+  display_name: "Obsidian Memory Writer"
+  short_description: "按项目整理历史会话，先分类、独立抽检，再审批发布到当前 Obsidian 知识库"
+  default_prompt: "使用 $obsidian-memory-writer 查看本地会话的项目分布，暂不扫描正文。"
